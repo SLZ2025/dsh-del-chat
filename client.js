@@ -95,7 +95,9 @@ window.__ModuleLoader__.load({
     };
 
     const LANG = /^zh/i.test(
-      (typeof navigator === 'object' && navigator && navigator.language) || '',
+      (typeof document === 'object' && document.documentElement && document.documentElement.lang) ||
+        (typeof navigator === 'object' && navigator && navigator.language) ||
+        '',
     )
       ? 'zh'
       : 'en';
