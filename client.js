@@ -21,7 +21,10 @@ window.__ModuleLoader__.load({
     // DSH's Connection layer admits the call before the plugin sees it.
     const ENDPOINT = 'api/dsh-del-chat/';
 
-    const STRINGS = {
+    // Dictionaries for DSH's locale registry (flat string maps). The active
+    // locale is owned by DSH's language setting and can change at any time, so
+    // no text is resolved once at module load.
+    const MESSAGES = {
       zh: {
         action: '删除归档',
         title: '删除归档',
@@ -36,9 +39,9 @@ window.__ModuleLoader__.load({
         close: '关闭',
         working: '正在删除…',
         done: '已删除',
-        doneWith: (size) => `已删除，释放 ${size}。`,
-        failed: '删除失败',
-        unknown: '未知错误',
+        doneWith: '已删除，释放 {size}。',
+        failedWith: '删除失败: {message}',
+        failedUnknown: '删除失败 (未知错误)',
         hostMissing:
           'Host 端插件还没加载，所以没有可调用的删除接口。请完全退出 DSH 再启动一次（刷新页面不够），然后重试。',
         unauthorized:
@@ -48,14 +51,12 @@ window.__ModuleLoader__.load({
         session: '会话',
         yes: '有',
         no: '无',
-        errors: {
-          'not-archived': '只有已归档的会话才能彻底删除。先在侧栏把它归档（Ctrl+Shift+A），再回来删。',
-          'workspace-registry-unavailable': '工作区注册表不可用，无法确认归档状态。',
-          'dsh-home-unknown': '无法确定 DSH 数据目录。',
-          'invalid-session-id': '会话 id 无效。',
-          'log-locked': '日志文件正被占用，请重启 DSH 后重试。',
-          'delete-failed': '文件删除失败。',
-        },
+        'error.not-archived': '只有已归档的会话才能彻底删除。先在侧栏把它归档（Ctrl+Shift+A），再回来删。',
+        'error.workspace-registry-unavailable': '工作区注册表不可用，无法确认归档状态。',
+        'error.dsh-home-unknown': '无法确定 DSH 数据目录。',
+        'error.invalid-session-id': '会话 id 无效。',
+        'error.log-locked': '日志文件正被占用，请重启 DSH 后重试。',
+        'error.delete-failed': '文件删除失败。',
       },
       en: {
         action: 'Delete archive',
@@ -71,9 +72,9 @@ window.__ModuleLoader__.load({
         close: 'Close',
         working: 'Deleting…',
         done: 'Deleted',
-        doneWith: (size) => `Deleted, ${size} freed.`,
-        failed: 'Delete failed',
-        unknown: 'unknown error',
+        doneWith: 'Deleted, {size} freed.',
+        failedWith: 'Delete failed: {message}',
+        failedUnknown: 'Delete failed (unknown error)',
         hostMissing:
           'The Host half of this plugin is not loaded, so there is no delete route to call. Quit DSH completely and start it again (a page refresh is not enough), then retry.',
         unauthorized:
@@ -83,26 +84,23 @@ window.__ModuleLoader__.load({
         session: 'Session',
         yes: 'yes',
         no: 'no',
-        errors: {
-          'not-archived': 'Only archived Sessions can be deleted permanently. Archive it in the sidebar first (Ctrl+Shift+A), then come back.',
-          'workspace-registry-unavailable': 'The Workspace registry is unavailable, so the archived state cannot be checked.',
-          'dsh-home-unknown': 'The DSH data directory could not be located.',
-          'invalid-session-id': 'Invalid Session id.',
-          'log-locked': 'The log is in use. Restart DSH and try again.',
-          'delete-failed': 'The files could not be removed.',
-        },
+        'error.not-archived': 'Only archived Sessions can be deleted permanently. Archive it in the sidebar first (Ctrl+Shift+A), then come back.',
+        'error.workspace-registry-unavailable': 'The Workspace registry is unavailable, so the archived state cannot be checked.',
+        'error.dsh-home-unknown': 'The DSH data directory could not be located.',
+        'error.invalid-session-id': 'Invalid Session id.',
+        'error.log-locked': 'The log is in use. Restart DSH and try again.',
+        'error.delete-failed': 'The files could not be removed.',
       },
     };
 
-    const LANG = /^zh/i.test(
-      (typeof document === 'object' && document.documentElement && document.documentElement.lang) ||
-        (typeof navigator === 'object' && navigator && navigator.language) ||
-        '',
-    )
-      ? 'zh'
-      : 'en';
-    const TEXT = STRINGS[LANG];
-    const ERROR_TEXT = TEXT.errors;
+    const ERROR_CODES = [
+      'not-archived',
+      'workspace-registry-unavailable',
+      'dsh-home-unknown',
+      'invalid-session-id',
+      'log-locked',
+      'delete-failed',
+    ];
 
     const CSS = `
 .ddc-backdrop {
@@ -238,23 +236,24 @@ window.__ModuleLoader__.load({
       return Boolean(response) && (response.status === 401 || response.status === 403);
     }
 
-    function describeFailure(response, payload) {
-      if (routeMissing(response)) return TEXT.hostMissing;
-      if (unauthorized(response)) return TEXT.unauthorized;
-      return errorText(payload);
-    }
-
-    function errorText(payload) {
+    // Errors are stored as dictionary keys + params, never as rendered text, so
+    // a language switch also retranslates an error already shown in the dialog.
+    function failureInfo(response, payload) {
+      if (routeMissing(response)) return { key: 'hostMissing' };
+      if (unauthorized(response)) return { key: 'unauthorized' };
       const code = payload && typeof payload.error === 'string' ? payload.error : '';
-      if (code in ERROR_TEXT) return ERROR_TEXT[code];
+      if (ERROR_CODES.includes(code)) return { key: `error.${code}` };
       if (payload && typeof payload.message === 'string' && payload.message) {
-        return `${TEXT.failed}: ${payload.message}`;
+        return { key: 'failedWith', params: { message: payload.message } };
       }
-      return `${TEXT.failed} (${TEXT.unknown})`;
+      return { key: 'failedUnknown' };
     }
 
-    function failure(error) {
-      return `${TEXT.failed}: ${error instanceof Error ? error.message : TEXT.unknown}`;
+    function errorInfo(error) {
+      if (error instanceof Error && error.message) {
+        return { key: 'failedWith', params: { message: error.message } };
+      }
+      return { key: 'failedUnknown' };
     }
 
     /**
@@ -263,7 +262,7 @@ window.__ModuleLoader__.load({
      */
     function createDialog(refreshCatalog) {
       const listeners = new Set();
-      let state = { open: false, sessionId: null, phase: 'idle', facts: null, error: '', freed: 0 };
+      let state = { open: false, sessionId: null, phase: 'idle', facts: null, error: null, freed: 0 };
       const publish = () => {
         for (const listener of Array.from(listeners)) {
           try {
@@ -286,14 +285,14 @@ window.__ModuleLoader__.load({
           const payload = await readJson(response);
           if (!response.ok || payload === null) {
             if (state.sessionId === sessionId) {
-              set({ phase: 'error', error: describeFailure(response, payload) });
+              set({ phase: 'error', error: failureInfo(response, payload) });
             }
             return;
           }
           if (state.sessionId !== sessionId) return;
-          set({ phase: 'ready', facts: payload, error: '' });
+          set({ phase: 'ready', facts: payload, error: null });
         } catch (error) {
-          if (state.sessionId === sessionId) set({ phase: 'error', error: failure(error) });
+          if (state.sessionId === sessionId) set({ phase: 'error', error: errorInfo(error) });
         }
       };
 
@@ -304,18 +303,18 @@ window.__ModuleLoader__.load({
           return () => listeners.delete(listener);
         },
         request(sessionId) {
-          state = { open: true, sessionId, phase: 'loading', facts: null, error: '', freed: 0 };
+          state = { open: true, sessionId, phase: 'loading', facts: null, error: null, freed: 0 };
           publish();
           void load(sessionId);
         },
         cancel() {
           if (state.phase === 'working') return;
-          set({ open: false, phase: 'idle', facts: null, error: '', freed: 0 });
+          set({ open: false, phase: 'idle', facts: null, error: null, freed: 0 });
         },
         async confirm() {
           const sessionId = state.sessionId;
           if (!sessionId) return;
-          set({ phase: 'working', error: '' });
+          set({ phase: 'working', error: null });
           try {
             const response = await fetch(`${ENDPOINT}purge`, {
               method: 'POST',
@@ -324,7 +323,7 @@ window.__ModuleLoader__.load({
             });
             const payload = await readJson(response);
             if (!response.ok) {
-              if (state.sessionId === sessionId) set({ phase: 'error', error: describeFailure(response, payload) });
+              if (state.sessionId === sessionId) set({ phase: 'error', error: failureInfo(response, payload) });
               return;
             }
             if (state.sessionId === sessionId) {
@@ -337,15 +336,21 @@ window.__ModuleLoader__.load({
             const settled = payload === null || payload.settled !== false;
             if (settled) refreshCatalog();
           } catch (error) {
-            if (state.sessionId === sessionId) set({ phase: 'error', error: failure(error) });
+            if (state.sessionId === sessionId) set({ phase: 'error', error: errorInfo(error) });
           }
         },
       };
     }
 
     return {
-      inject: ['slots', 'contextMenus', 'workspaces', 'sessions'],
+      inject: ['slots', 'contextMenus', 'workspaces', 'sessions', 'locale'],
       apply(ctx) {
+        // Registered once per plugin instance; disposing the effect removes the
+        // dictionaries. `bind` reads the active locale on every call, so a
+        // language switch takes effect without reloading the page.
+        const t = ctx.locale.bind('dsh-del-chat');
+        ctx.effect(() => ctx.locale.register('dsh-del-chat', MESSAGES), 'dsh-del-chat: dictionaries');
+
         ctx.effect(() => {
           const style = document.createElement('style');
           style.setAttribute('data-dsh-del-chat', '');
@@ -395,14 +400,14 @@ window.__ModuleLoader__.load({
               id: 'dsh-del-chat.delete',
               target: 'session',
               order: 650,
-              observe: () => [ctx.workspaces.list],
+              observe: () => [ctx.workspaces.list, ctx.locale],
               resolve: ({ sessionId }) => {
                 if (!sessionId) return [];
                 if (!archivedNow(sessionId)) return [];
                 return [
                   {
                     id: 'delete',
-                    label: TEXT.action,
+                    label: t('action'),
                     icon: { key: 'dsh-del-chat.trash' },
                     danger: true,
                     separatorBefore: true,
@@ -416,7 +421,11 @@ window.__ModuleLoader__.load({
           'dsh-del-chat: Session menu',
         );
 
-        function DialogHost() {
+        // The slot is registered with `locale: 'dsh-del-chat'`, so the renderer
+        // hands us a fresh `t` whenever the active locale changes. The `t`
+        // closure from apply() is only a fallback for direct renders (tests).
+        function DialogHost({ t: seat } = {}) {
+          const say = typeof seat === 'function' ? seat : t;
           const [state, setState] = useState(dialog.get());
           const cancelRef = useRef(null);
           const confirmRef = useRef(null);
@@ -447,40 +456,40 @@ window.__ModuleLoader__.load({
 
           const body = [];
           if (state.phase === 'loading') {
-            body.push(h('p', { key: 'loading', className: 'ddc-body' }, TEXT.loading));
+            body.push(h('p', { key: 'loading', className: 'ddc-body' }, say('loading')));
           } else if (done) {
             body.push(
-              h('p', { key: 'done', className: 'ddc-body ddc-ok' }, TEXT.doneWith(formatBytes(state.freed))),
-              h('p', { key: 'done-note', className: 'ddc-note' }, TEXT.keepArchive),
+              h('p', { key: 'done', className: 'ddc-body ddc-ok' }, say('doneWith', { size: formatBytes(state.freed) })),
+              h('p', { key: 'done-note', className: 'ddc-note' }, say('keepArchive')),
             );
           } else if (ready && facts) {
             body.push(
-              h('p', { key: 'q', className: 'ddc-body' }, TEXT.question),
+              h('p', { key: 'q', className: 'ddc-body' }, say('question')),
               h(
                 'dl',
                 { key: 'facts', className: 'ddc-facts' },
-                h('dt', null, TEXT.session),
+                h('dt', null, say('session')),
                 h('dd', null, shortId),
-                h('dt', null, TEXT.bytes),
+                h('dt', null, say('bytes')),
                 h('dd', null, formatBytes(facts.bytes)),
-                h('dt', null, TEXT.cache),
-                h('dd', null, facts.projCache ? TEXT.yes : TEXT.no),
+                h('dt', null, say('cache')),
+                h('dd', null, facts.projCache ? say('yes') : say('no')),
               ),
-              h('p', { key: 'a', className: 'ddc-note' }, TEXT.attachmentNote),
-              h('p', { key: 'b', className: 'ddc-note' }, TEXT.keepArchive),
+              h('p', { key: 'a', className: 'ddc-note' }, say('attachmentNote')),
+              h('p', { key: 'b', className: 'ddc-note' }, say('keepArchive')),
             );
           }
           if (facts && facts.archived === false) {
-            body.push(h('p', { key: 'arch', className: 'ddc-error' }, TEXT.archivedRequired));
+            body.push(h('p', { key: 'arch', className: 'ddc-error' }, say('archivedRequired')));
           }
           if (state.error) {
-            body.push(h('p', { key: 'err', className: 'ddc-error' }, state.error));
+            body.push(h('p', { key: 'err', className: 'ddc-error' }, say(state.error.key, state.error.params)));
           }
 
           const actions = [];
           if (done) {
             actions.push(
-              h('button', { key: 'close', type: 'button', className: 'ddc-button', onClick: () => dialog.cancel() }, TEXT.close),
+              h('button', { key: 'close', type: 'button', className: 'ddc-button', onClick: () => dialog.cancel() }, say('close')),
             );
           } else {
             actions.push(
@@ -494,7 +503,7 @@ window.__ModuleLoader__.load({
                   disabled: busy,
                   onClick: () => dialog.cancel(),
                 },
-                TEXT.cancel,
+                say('cancel'),
               ),
             );
             const blocked = !ready || (facts && facts.archived === false) || (facts && facts.exists === false);
@@ -511,7 +520,7 @@ window.__ModuleLoader__.load({
                     void dialog.confirm();
                   },
                 },
-                busy ? TEXT.working : TEXT.confirm,
+                busy ? say('working') : say('confirm'),
               ),
             );
           }
@@ -531,9 +540,9 @@ window.__ModuleLoader__.load({
                 className: 'ddc-panel',
                 role: 'dialog',
                 'aria-modal': 'true',
-                'aria-label': TEXT.title,
+                'aria-label': say('title'),
               },
-              h('h2', { className: 'ddc-title' }, TEXT.title),
+              h('h2', { className: 'ddc-title' }, say('title')),
               body,
               h('div', { className: 'ddc-actions' }, actions),
             ),
@@ -541,7 +550,10 @@ window.__ModuleLoader__.load({
         }
 
         ctx.slots.inject('shell.overlay', () =>
-          ctx.slots.register({ name: 'shell.overlay', id: 'dsh-del-chat', order: 55 }, DialogHost),
+          ctx.slots.register(
+            { name: 'shell.overlay', id: 'dsh-del-chat', order: 55, locale: 'dsh-del-chat' },
+            DialogHost,
+          ),
         );
       },
     };

@@ -58,6 +58,10 @@ assert.match(client, /'api\/dsh-del-chat\/'/, 'client must call the authenticate
 assert.ok(client.includes("name: 'shell.overlay'"), 'client must register the overlay dialog')
 assert.ok(!client.includes("'/plugin/"), 'no anonymous webServer route may remain on the client')
 assert.match(client, /sessions\.refresh\(\)/, 'client must refresh the Session catalog after a purge')
+assert.match(client, /inject: \[[^\]]*'locale'/, 'the Client must inject DSH locale')
+assert.match(client, /locale\.register\('dsh-del-chat'/, 'the Client must register its dictionaries with DSH')
+assert.match(client, /locale: 'dsh-del-chat'/, 'the overlay slot must declare its locale namespace')
+assert.ok(!client.includes('navigator.language'), 'the Client must not sniff navigator.language')
 
 for (const language of ['zh', 'en']) {
   const locale = readJson(`locale/${language}.json`)

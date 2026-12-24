@@ -33,6 +33,10 @@ The item only shows up for a Session that is already archived: an unarchived one
 may still be written to and must not be purged, while an archived one can no
 longer be opened, so the header "…" menu can never reach it.
 
+The menu item, confirmation dialog and error messages follow DSH's own language
+setting (the `locale` service) and switch live when the UI language changes —
+no page reload is needed.
+
 Clicking it opens a confirmation dialog that reports the Session id, the size of
 its log and whether a projection cache exists — then the Host half deletes it. The
 Host keeps an independent guard: a Session that was never archived is refused
